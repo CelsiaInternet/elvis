@@ -55,7 +55,7 @@ Notas de estado:
 - **C5**: `service/send_test.go` pasa con dobles y un servidor net/rpc local; no se llamó a send ni a otp reales. `service/send-rpc.go` y el cambio de `jrpc/handler.go` están sin commit y sin tag, así que los servicios fuera del `go.work` siguen enviando por `event.Work`.
 - **H4**: `request/request_test.go` cubre el `Content-Type` por defecto (JSON y formulario); `multipart/form-data` no tiene prueba.
 - **H5**: el timeout solo abandona el resultado; la petición sigue viva hasta el timeout del cliente (120 min).
-- **S2**: el camino normal pasa los valores por `et.Unquote`, que no escapa `'`; `RunQuery` sí escapa.
+- **S2**: el camino normal pasa los valores por `et.Unquote`, que no escapa `'`; `RunQuery` sí escapa. Confirmado el 2026-11-30 con `linq/injection_test.go` (F-99): `Column.In("-1", "1' or '1'='1")` arma `PROJECT_ID IN ('-1','1' or '1'='1')`; esas pruebas fallan hasta la corrección.
 - **Q2**: falla `TestJQuery_MultipleColumnsAreAnded` (`jquery/test/jquery_test.go:84`: `'and' debe ser un arreglo de objetos condicion`).
 - **B1–B3, B5, C1, C2, C4, H1–H3, G2, O1, O2**: compilan y los usan los servicios en producción, pero no tienen pruebas automáticas ni se probaron en esta revisión.
 
@@ -97,3 +97,4 @@ Brecha actual: 46,2 % (24,5 de 53 pts)
 | Fecha | Cambio | Brecha |
 |-------|--------|--------|
 | 2026-11-18 | Spec inicial (F-39): 26 requisitos en 8 bloques, estado según build, vet y pruebas | 46,2 % |
+| 2026-11-30 | S2 confirmado con `linq/injection_test.go` (F-99); estado sin cambio | 46,2 % |
