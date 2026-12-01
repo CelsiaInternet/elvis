@@ -2,6 +2,7 @@ package jquery
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/celsiainternet/elvis/et"
@@ -39,7 +40,18 @@ func NewJQueryBuilder(query et.Json) (*JQueryBuilder, error) {
 * @param query et.Json
 * @return *JQueryBuilder, error
 **/
+var queryRootKeys = []string{
+	"dialect", "from", "join", "select", "wheres",
+	"group_by", "having", "limit", "order_by", "order_by_desc",
+}
+
 func NewJQueryBuilderWithDialect(query et.Json) (*JQueryBuilder, error) {
+	for key := range query {
+		if !slices.Contains(queryRootKeys, key) {
+			return nil, fmt.Errorf(ERR_ROOT_KEY_INVALID, key)
+		}
+	}
+
 	dialectName := strings.TrimSpace(query.Str("dialect"))
 	if dialectName == "" {
 		dialectName = dialect.Postgres

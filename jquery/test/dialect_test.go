@@ -58,7 +58,12 @@ func TestPostgresDialect_QuoteIdent(t *testing.T) {
 		"users":        `"users"`,
 		"public.users": `"public"."users"`,
 		"*":            "*",
-		`"already"`:    `"already"`,
+		// F-99: la comilla embebida se escapa duplicandola, no se recorta.
+		// Recortar las comillas del borde (el comportamiento anterior) era el
+		// vector de inyeccion: un identificador del request podia salirse del
+		// comillado. Ahora el nombre se trata literal y toda comilla se duplica.
+		`"already"`:    `"""already"""`,
+		`a"; drop; --`: `"a""; drop; --"`,
 	}
 
 	for in, want := range cases {

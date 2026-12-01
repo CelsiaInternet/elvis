@@ -25,6 +25,10 @@ func unquote(str string) string {
 	return result
 }
 
+// quote (usado por Quote, p.ej. para el valor del jsonb_set en linq.SqlUpdate)
+// elimina por completo la comilla simple del valor, así que el resultado nunca
+// puede salirse de un literal SQL entre comillas simples: no necesita el mismo
+// escape por duplicado que Unquote (que sí conserva el texto y por eso lo duplica).
 func quote(str string) string {
 	result := strconv.Quote(str)
 	result = strs.Replace(result, `'`, ``)
@@ -35,7 +39,8 @@ func quote(str string) string {
 func Unquote(val interface{}) any {
 	switch v := val.(type) {
 	case string:
-		return strs.Format(`'%s'`, unquote(v))
+		s := strings.ReplaceAll(unquote(v), `'`, `''`)
+		return strs.Format(`'%s'`, s)
 	case int:
 		return v
 	case float64:

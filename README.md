@@ -359,7 +359,7 @@ col.LessEq(val)   // <=
 col.Search(val)   // @@ (búsqueda full-text)
 ```
 
-> These conditions pass the value through `et.Unquote`, which does not escape the single quote: do not pass them unvalidated client text. For queries that come from the client, use `linq.RunQuery`.
+> These conditions pass the value through `et.Unquote`, which escapes the single quote (doubles it, `'`→`''`) so a string value stays inside its SQL literal. It does not yet use `$1` bind parameters, so for queries that come from the client prefer `linq.RunQuery`, which also validates the columns and operators.
 
 #### jsql query (`linq.RunQuery`)
 

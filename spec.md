@@ -37,7 +37,7 @@ Librería Go (`github.com/celsiainternet/elvis`) con las primitivas de infraestr
 | H4 | `request`: verbos, TLS, timeout, JSON, formulario y `multipart/form-data` | 2 | 0.5 |
 | H5 | `request`: el timeout cancela la petición en curso (`context.WithTimeout`) | 1 | 0 |
 | S1 | `secret`: AES-256-GCM con formato `v1:` compatible con catalog y send | 2 | 1 |
-| S2 | `linq`: las condiciones `Column.Eq/In/Like/...` escapan la comilla simple | 2 | 0 |
+| S2 | `linq`: las condiciones `Column.Eq/In/Like/...` escapan la comilla simple | 2 | 1 |
 | G1 | `cmd/create` + `create/v1`: proyecto, microservicio, modelo y RPC con plantillas que compilan contra el último tag | 3 | 1 |
 | G2 | `cmd/install` y `agentsguide`: prepara el proyecto e instala el marco para agentes sin fijar versiones | 2 | 0.5 |
 | O1 | `resilience` y `workflow`: reintentos y flujos multi-paso con rollback | 2 | 0.5 |
@@ -55,8 +55,9 @@ Notas de estado:
 - **C5**: `service/send_test.go` pasa con dobles y un servidor net/rpc local; no se llamó a send ni a otp reales. `service/send-rpc.go` y el cambio de `jrpc/handler.go` están sin commit y sin tag, así que los servicios fuera del `go.work` siguen enviando por `event.Work`.
 - **H4**: `request/request_test.go` cubre el `Content-Type` por defecto (JSON y formulario); `multipart/form-data` no tiene prueba.
 - **H5**: el timeout solo abandona el resultado; la petición sigue viva hasta el timeout del cliente (120 min).
-- **S2**: el camino normal pasa los valores por `et.Unquote`, que no escapa `'`; `RunQuery` sí escapa. Confirmado el 2026-11-30 con `linq/injection_test.go` (F-99): `Column.In("-1", "1' or '1'='1")` arma `PROJECT_ID IN ('-1','1' or '1'='1')`; esas pruebas fallan hasta la corrección.
-- **Q2**: falla `TestJQuery_MultipleColumnsAreAnded` (`jquery/test/jquery_test.go:84`: `'and' debe ser un arreglo de objetos condicion`).
+- **S2**: desde el parche F-99 (2026-12-01) `et.Unquote` escapa la comilla simple duplicándola (`'`→`''`), así que tanto el camino normal (`Column.Eq/In/Like/...`, `SqlInsert`, `SqlUpdate`) como `RunQuery` dejan el valor dentro de su literal SQL. Verificado con `linq/injection_test.go` (`go test ./linq/`, 5/5): `Column.In("-1", "1' or '1'='1")` arma `PROJECT_ID IN ('-1','1'' or ''1''=''1')`. Subido a 1: el requisito pide escapar la comilla, lo cual se cumple y se verifica. Falta aún la parametrización real con `$1` (no es lo que mide S2; queda como mejora futura).
+- **F-99 (endurecimiento, sin requisito propio)**: además de S2, el parche duplica el carácter de comillado en `QuoteIdent` de los 5 dialectos de `jquery`, valida las llaves raíz del JSON en `jquery/builder.go` (rechaza desconocidas), sanea la clave del atributo JSONB en `linq.SqlUpdate`, valida los identificadores DDL de `jdb` con `ValidIdentifier` (`jdb/identifier.go`, usado en `create.go`/`drop.go`/`connect.go`), deja de publicar los `args` del cliente en `EVENT_SQL_ERROR`/`JDB_SQL_DEBUG` (solo `args_count`) y protege el mapa global `dt.Resilencia` con `sync.Mutex`. Pruebas: `et/unquote_test.go`, `jquery/test/injection_test.go`, `jdb/identifier_test.go`, `dt/resilience_test.go`.
+- **Q2**: falla `TestJQuery_MultipleColumnsAreAnded` (`jquery/test/jquery_test.go:84`: `'and' debe ser un arreglo de objetos condicion`); es la única causa de que `go test ./...` no esté verde. Tras el parche F-99 ninguna prueba de inyección falla.
 - **B1–B3, B5, C1, C2, C4, H1–H3, G2, O1, O2**: compilan y los usan los servicios en producción, pero no tienen pruebas automáticas ni se probaron en esta revisión.
 
 ## Brecha
@@ -68,22 +69,22 @@ Notas de estado:
 | B | 13 | 8 | 5 |
 | C | 11 | 6 | 5 |
 | H | 9 | 4 | 5 |
-| S | 4 | 2 | 2 |
+| S | 4 | 4 | 0 |
 | G | 5 | 4 | 1 |
 | O | 3 | 1,5 | 1,5 |
 | Q | 6 | 1 | 5 |
 | D | 2 | 2 | 0 |
-| **Total** | **53** | **28,5** | **24,5** |
+| **Total** | **53** | **30,5** | **22,5** |
 
-Brecha actual: 46,2 % (24,5 de 53 pts)
+Brecha actual: 42,5 % (22,5 de 53 pts)
 
 ## Orden sugerido
 
 1. Q2: corregir `jquery` o su prueba para que `go test ./...` pase.
 2. C5: commit y tag de elvis con el envío por RPC y subir los pins de los servicios (F-37, F-26).
-3. S2: escapar la comilla simple en las condiciones de `linq`.
-4. H5: cancelar la petición de `request` al vencer el timeout.
-5. Q3: pruebas de integración de `jdb`/`linq`, `cache`, `event` y `jrpc` contra Postgres, Redis y NATS locales.
+3. H5: cancelar la petición de `request` al vencer el timeout.
+4. Q3: pruebas de integración de `jdb`/`linq`, `cache`, `event` y `jrpc` contra Postgres, Redis y NATS locales.
+5. Mejora futura: parametrización real (`$1`) en las condiciones de `linq`/`jquery`, más allá del escape de la comilla ya aplicado (F-99).
 
 ## Verificación (2026-11-18)
 
@@ -92,9 +93,16 @@ Brecha actual: 46,2 % (24,5 de 53 pts)
 - `bash -n version.sh` pasa. No se ejecutó `version.sh`.
 - No se probó nada contra Postgres, Redis ni NATS.
 
+### Verificación (2026-12-01, F-99)
+
+- `go test ./linq/ -run TestInjection`, `go test ./et/`, `go test ./dt/`: pasan. `go test ./jquery/...`: solo falla `TestJQuery_MultipleColumnsAreAnded` (Q2); las pruebas de inyección de `jquery/test` pasan.
+- `go test ./...` sigue sin estar verde únicamente por Q2; no por inyección.
+- No se corrió `go build`/`go vet` completo en esta revisión de docs; no se tocó código `.go`.
+
 ## Historial
 
 | Fecha | Cambio | Brecha |
 |-------|--------|--------|
 | 2026-11-18 | Spec inicial (F-39): 26 requisitos en 8 bloques, estado según build, vet y pruebas | 46,2 % |
 | 2026-11-30 | S2 confirmado con `linq/injection_test.go` (F-99); estado sin cambio | 46,2 % |
+| 2026-12-01 | S2 a 1: `et.Unquote` escapa la comilla simple (F-99), `linq/injection_test.go` pasa 5/5; endurecimiento en `jquery`/`jdb`/`dt` | 42,5 % |

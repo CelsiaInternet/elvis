@@ -136,6 +136,10 @@ func createDatabase(db *sql.DB, name string) error {
 		return nil
 	}
 
+	if _, err := ValidIdentifier(name); err != nil {
+		return err
+	}
+
 	sql := fmt.Sprintf(`CREATE DATABASE %s;`, name)
 	_, err = db.Exec(sql)
 	if err != nil {

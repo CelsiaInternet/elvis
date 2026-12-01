@@ -522,6 +522,11 @@ func (c *Linq) SqlUpdate() string {
 			atribs := c.new.Json(field)
 			for ak, av := range atribs {
 				ak = strs.Lowcase(ak)
+				// Escapa la clave del atributo: duplica la comilla simple para que
+				// no se salga del literal SQL y quita llaves/comas para que no altere
+				// la ruta jsonb '{...}'. El valor av ya se sanea con et.Quote.
+				ak = strings.ReplaceAll(ak, `'`, `''`)
+				ak = strings.NewReplacer("{", "", "}", "", ",", "").Replace(ak)
 				av = et.Quote(av)
 				vals = fmt.Sprintf(`jsonb_set(%s, '{%s}', '%v', true)`, vals, ak, av)
 			}

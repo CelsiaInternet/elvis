@@ -10,6 +10,9 @@ import (
 **/
 func CreateDatabase(db *DB, name string) error {
 	name = strs.Lowcase(name)
+	if err := validIdentifiers(name); err != nil {
+		return err
+	}
 	exists, err := ExistDatabase(db, name)
 	if err != nil {
 		return err
@@ -29,6 +32,9 @@ func CreateDatabase(db *DB, name string) error {
 
 // Create schema
 func CreateSchema(db *DB, name string) error {
+	if err := validIdentifiers(name); err != nil {
+		return err
+	}
 	sql := strs.Format(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"; CREATE SCHEMA IF NOT EXISTS "%s";`, name)
 
 	err := db.Ddl(sql)
@@ -41,6 +47,9 @@ func CreateSchema(db *DB, name string) error {
 
 // Create column
 func CreateColumn(db *DB, schema, table, name, kind, defaultValue string) error {
+	if err := validIdentifiers(schema, table, name); err != nil {
+		return err
+	}
 	tableName := strs.Format(`%s.%s`, schema, strs.Uppcase(table))
 	sql := SQLDDL(`
 	DO $$
@@ -63,6 +72,9 @@ func CreateColumn(db *DB, schema, table, name, kind, defaultValue string) error 
 
 // Create index
 func CreateIndex(db *DB, schema, table, field string) error {
+	if err := validIdentifiers(schema, table, field); err != nil {
+		return err
+	}
 	sql := SQLDDL(`
 	CREATE INDEX IF NOT EXISTS $2_$3_IDX ON $1.$2($3);`,
 		strs.Uppcase(schema), strs.Uppcase(table), strs.Uppcase(field))
@@ -77,6 +89,11 @@ func CreateIndex(db *DB, schema, table, field string) error {
 
 // Create trigger
 func CreateTrigger(db *DB, schema, table, name, when, event, function string) error {
+	// when/event/function son fragmentos SQL definidos por el desarrollador
+	// (BEFORE/AFTER, INSERT, core.X()), no identificadores validables como tales.
+	if err := validIdentifiers(schema, table, name); err != nil {
+		return err
+	}
 	sql := SQLDDL(`
 	DROP TRIGGER IF EXISTS $3 ON $1.$2 CASCADE;
 	CREATE TRIGGER $3
@@ -95,6 +112,9 @@ func CreateTrigger(db *DB, schema, table, name, when, event, function string) er
 
 // Create serie
 func CreateSequence(db *DB, schema, tag string) error {
+	if err := validIdentifiers(tag); err != nil {
+		return err
+	}
 	sql := strs.Format(`CREATE SEQUENCE IF NOT EXISTS %s START 1;`, tag)
 
 	err := db.Ddl(sql)
@@ -107,6 +127,9 @@ func CreateSequence(db *DB, schema, tag string) error {
 
 // Create user
 func CreateUser(db *DB, name, password string) error {
+	if err := validIdentifiers(name); err != nil {
+		return err
+	}
 	passwordHash := utility.PasswordSha256(password)
 	sql := strs.Format(`CREATE USER %s WITH PASSWORD '%s';`, name, passwordHash)
 
@@ -120,6 +143,9 @@ func CreateUser(db *DB, name, password string) error {
 
 // Changue password
 func ChangePassword(db *DB, name, password string) error {
+	if err := validIdentifiers(name); err != nil {
+		return err
+	}
 	passwordHash := utility.PasswordSha256(password)
 	sql := strs.Format(`ALTER USER %s WITH PASSWORD '%s';`, name, passwordHash)
 

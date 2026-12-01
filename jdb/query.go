@@ -44,6 +44,14 @@ func TipoSQL(query string) string {
 	}
 }
 
+// SEGURIDAD: SQLQuote y SQLParse/SQLDDL NO escapan ni parametrizan. SQLDDL hace
+// una sustitucion cruda de $N y se usa solo con identificadores y fragmentos DDL
+// definidos por el desarrollador (nombres de tabla/esquema/columna de modelos,
+// tipos, funciones). Los helpers DDL de create.go/drop.go/connect.go validan sus
+// identificadores con ValidIdentifier (identifier.go) antes de armar el SQL. No
+// uses estas funciones para construir SQL ejecutable con datos externos; usa
+// Query/Command/... con args $N.
+
 /**
 * SQLQuote
 * @param sql string
@@ -108,11 +116,13 @@ func (s *DB) queryContext(ctx context.Context, sql string, args ...any) (*sql.Ro
 
 	rows, err := s.db.QueryContext(ctx, sql, args...)
 	if err != nil {
+		// No se publican los args: pueden traer datos del cliente (PII, secretos).
+		// Solo se informa cuantos hubo. El sql queda con los placeholders $N.
 		event.Publish(EVENT_SQL_ERROR, et.Json{
-			"db_name": s.Dbname,
-			"sql":     sql,
-			"args":    args,
-			"error":   err.Error(),
+			"db_name":    s.Dbname,
+			"sql":        sql,
+			"args_count": len(args),
+			"error":      err.Error(),
 		})
 		sql = SQLParse(sql, args...)
 		return nil, fmt.Errorf(msg.ERR_SQL, err.Error(), sql)
@@ -120,10 +130,11 @@ func (s *DB) queryContext(ctx context.Context, sql string, args ...any) (*sql.Ro
 
 	if sqlDebug {
 		tp := TipoSQL(sql)
+		// Igual que arriba: no se publican los valores de args, solo el conteo.
 		event.Publish(fmt.Sprintf("sql:%s", tp), et.Json{
-			"db_name": s.Dbname,
-			"sql":     sql,
-			"args":    args,
+			"db_name":    s.Dbname,
+			"sql":        sql,
+			"args_count": len(args),
 		})
 	}
 

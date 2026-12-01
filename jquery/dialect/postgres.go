@@ -38,7 +38,7 @@ func (d *PostgresDialect) Name() string {
 func (d *PostgresDialect) QuoteIdent(name string) string {
 	parts := strings.Split(name, ".")
 	for i, p := range parts {
-		p = strings.Trim(p, `"`)
+		p = strings.ReplaceAll(p, `"`, `""`)
 		if p == "" || p == "*" {
 			parts[i] = p
 			continue

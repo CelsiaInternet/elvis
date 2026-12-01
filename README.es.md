@@ -359,7 +359,7 @@ col.LessEq(val)   // <=
 col.Search(val)   // @@ (búsqueda full-text)
 ```
 
-> Estas condiciones pasan el valor por `et.Unquote`, que no escapa la comilla simple: no les pases texto del cliente sin validar. Para consultas que llegan del cliente usa `linq.RunQuery`.
+> Estas condiciones pasan el valor por `et.Unquote`, que escapa la comilla simple (la duplica, `'`→`''`) para que un texto no se salga de su literal SQL. Todavía no usa parámetros `$1`, así que para consultas que llegan del cliente prefiere `linq.RunQuery`, que además valida las columnas y los operadores.
 
 #### Consulta jsql (`linq.RunQuery`)
 

@@ -2,6 +2,7 @@ package jquery
 
 const (
 	ERR_FROM_REQUIRED     = "atributo 'from' es requerido"
+	ERR_ROOT_KEY_INVALID  = "llave raiz no valida en la consulta (%s)"
 	ERR_OPERATOR_INVALID  = "operador invalido (%s)"
 	ERR_WHERE_INVALID     = "condicion invalida para la columna (%s)"
 	ERR_IN_VALUES         = "el operador '%s' requiere un arreglo de valores para la columna (%s)"
