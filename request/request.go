@@ -505,8 +505,8 @@ func httpDo(ctx context.Context, method, path string, header, body et.Json, tlsC
 * @param ctx context.Context, method, path string, header, body et.Json
 * @return *Body, Status
 **/
-func HttpCtx(ctx context.Context, method, path string, header, body et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return httpDo(ctx, method, path, header, body, tlsConfig, 0, nil)
+func HttpCtx(ctx context.Context, method, path string, header, body et.Json, timeout time.Duration, tlsConfig *tls.Config) (*Body, Status) {
+	return httpDo(ctx, method, path, header, body, tlsConfig, timeout, nil)
 }
 
 /**
@@ -514,8 +514,8 @@ func HttpCtx(ctx context.Context, method, path string, header, body et.Json, tls
 * @param method, path string, header, body et.Json
 * @return *Body, Status
 **/
-func Http(method, path string, header, body et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return httpDo(context.Background(), method, path, header, body, tlsConfig, 0, nil)
+func Http(method, path string, header, body et.Json, timeout time.Duration, tlsConfig *tls.Config) (*Body, Status) {
+	return httpDo(context.Background(), method, path, header, body, tlsConfig, timeout, nil)
 }
 
 /**
@@ -524,7 +524,7 @@ func Http(method, path string, header, body et.Json, tlsConfig *tls.Config) (*Bo
 * @return *Body, Status
 **/
 func Post(path string, header, body et.Json) (*Body, Status) {
-	return Http("POST", path, header, body, nil)
+	return Http("POST", path, header, body, 0, nil)
 }
 
 /**
@@ -533,7 +533,7 @@ func Post(path string, header, body et.Json) (*Body, Status) {
 * @return *Body, Status
 **/
 func Get(path string, header et.Json) (*Body, Status) {
-	return Http("GET", path, header, nil, nil)
+	return Http("GET", path, header, nil, 0, nil)
 }
 
 /**
@@ -542,7 +542,7 @@ func Get(path string, header et.Json) (*Body, Status) {
 * @return *Body, Status
 **/
 func Put(path string, header, body et.Json) (*Body, Status) {
-	return Http("PUT", path, header, body, nil)
+	return Http("PUT", path, header, body, 0, nil)
 }
 
 /**
@@ -551,7 +551,7 @@ func Put(path string, header, body et.Json) (*Body, Status) {
 * @return *Body, Status
 **/
 func Delete(path string, header et.Json) (*Body, Status) {
-	return Http("DELETE", path, header, et.Json{}, nil)
+	return Http("DELETE", path, header, et.Json{}, 0, nil)
 }
 
 /**
@@ -560,7 +560,7 @@ func Delete(path string, header et.Json) (*Body, Status) {
 * @return *Body, Status
 **/
 func Patch(path string, header, body et.Json) (*Body, Status) {
-	return Http("PATCH", path, header, body, nil)
+	return Http("PATCH", path, header, body, 0, nil)
 }
 
 /**
@@ -569,7 +569,7 @@ func Patch(path string, header, body et.Json) (*Body, Status) {
 * @return *Body, Status
 **/
 func Options(path string, header et.Json) (*Body, Status) {
-	return Http("OPTIONS", path, header, et.Json{}, nil)
+	return Http("OPTIONS", path, header, et.Json{}, 0, nil)
 }
 
 /**
@@ -578,7 +578,7 @@ func Options(path string, header et.Json) (*Body, Status) {
 * @return *Body, Status
 **/
 func PostWithTls(path string, header, body et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return Http("POST", path, header, body, tlsConfig)
+	return Http("POST", path, header, body, 0, tlsConfig)
 }
 
 /**
@@ -587,7 +587,7 @@ func PostWithTls(path string, header, body et.Json, tlsConfig *tls.Config) (*Bod
 * @return *Body, Status
 **/
 func GetWithTls(path string, header et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return Http("GET", path, header, et.Json{}, tlsConfig)
+	return Http("GET", path, header, et.Json{}, 0, tlsConfig)
 }
 
 /**
@@ -596,7 +596,7 @@ func GetWithTls(path string, header et.Json, tlsConfig *tls.Config) (*Body, Stat
 * @return *Body, Status
 **/
 func PutWithTls(path string, header, body et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return Http("PUT", path, header, body, tlsConfig)
+	return Http("PUT", path, header, body, 0, tlsConfig)
 }
 
 /**
@@ -605,7 +605,7 @@ func PutWithTls(path string, header, body et.Json, tlsConfig *tls.Config) (*Body
 * @return *Body, Status
 **/
 func DeleteWithTls(path string, header et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return Http("DELETE", path, header, et.Json{}, tlsConfig)
+	return Http("DELETE", path, header, et.Json{}, 0, tlsConfig)
 }
 
 /**
@@ -614,7 +614,7 @@ func DeleteWithTls(path string, header et.Json, tlsConfig *tls.Config) (*Body, S
 * @return *Body, Status
 **/
 func PatchWithTls(path string, header, body et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return Http("PATCH", path, header, body, tlsConfig)
+	return Http("PATCH", path, header, body, 0, tlsConfig)
 }
 
 /**
@@ -623,7 +623,7 @@ func PatchWithTls(path string, header, body et.Json, tlsConfig *tls.Config) (*Bo
 * @return *Body, Status
 **/
 func OptionsWithTls(path string, header et.Json, tlsConfig *tls.Config) (*Body, Status) {
-	return Http("OPTIONS", path, header, et.Json{}, tlsConfig)
+	return Http("OPTIONS", path, header, et.Json{}, 0, tlsConfig)
 }
 
 /**
