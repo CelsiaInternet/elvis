@@ -641,7 +641,6 @@ func (rt *Router) Routes() http.Handler {
 	er.ProtectRoute(r, er.Post, "/", rt.upSert$2, PackageName, PackagePath, host)
 	er.ProtectRoute(r, er.Put, "/state/{id}", rt.state$2, PackageName, PackagePath, host)
 	er.ProtectRoute(r, er.Delete, "/{id}", rt.delete$2, PackageName, PackagePath, host)
-	er.ProtectRoute(r, er.Get, "/", rt.all$2, PackageName, PackagePath, host)
 
 	ctx := context.Background()
 	if err := rt.Repository.Init(ctx); err != nil {
@@ -810,7 +809,6 @@ const modelDbRoutes = `	// $1
 	er.ProtectRoute(r, er.Post, "/$2", rt.upSert$1, PackageName, PackagePath, host)
 	er.ProtectRoute(r, er.Put, "/$2/state/{id}", rt.state$1, PackageName, PackagePath, host)
 	er.ProtectRoute(r, er.Delete, "/$2/{id}", rt.delete$1, PackageName, PackagePath, host)
-	er.ProtectRoute(r, er.Get, "/$2", rt.all$1, PackageName, PackagePath, host)
 `
 
 const modelRoutes = `	// $1
@@ -1012,43 +1010,6 @@ func Delete$2(id string) (et.Item, error) {
 }
 
 /**
-* All$2: Lista paginada por state ("" activos, "*" todos menos borrados) y search.
-* @param projectId, state, search string, page, rows int, _select string
-* @return et.List, error
-**/
-func All$2(projectId, state, search string, page, rows int, _select string) (et.List, error) {
-	if state == "" {
-		state = utility.ACTIVE
-	}
-
-	if search != "" {
-		return $2.Data(_select).
-			Where($2.Column("project_id").In("-1", projectId)).
-			And($2.Concat("NAME:", $2.Column("name"), "DESCRIPTION:", $2.Column("description"), "DATA:", $2.Column("_data"), ":").Like("%"+search+"%")).
-			OrderBy($2.Column("name"), true).
-			List(page, rows)
-	} else if state == "*" {
-		return $2.Data(_select).
-			Where($2.Column("_state").Neg(utility.FOR_DELETE)).
-			And($2.Column("project_id").In("-1", projectId)).
-			OrderBy($2.Column("name"), true).
-			List(page, rows)
-	} else if state == "0" {
-		return $2.Data(_select).
-			Where($2.Column("_state").In("-1", state)).
-			And($2.Column("project_id").In("-1", projectId)).
-			OrderBy($2.Column("name"), true).
-			List(page, rows)
-	}
-
-	return $2.Data(_select).
-		Where($2.Column("_state").Eq(state)).
-		And($2.Column("project_id").In("-1", projectId)).
-		OrderBy($2.Column("name"), true).
-		List(page, rows)
-}
-
-/**
 * Get$2ById: Expone Get$2ById por RPC ($1.Services.Get$2ById).
 * @param require et.Json, response *et.Item
 * @return error
@@ -1142,35 +1103,12 @@ func (rt *Router) delete$2(w http.ResponseWriter, r *http.Request) {
 	response.ITEM(w, r, http.StatusOK, result)
 }
 
-/**
-* all$2: GET /?project_id=&state=&search=&page=&rows=&select=.
-* @param w http.ResponseWriter, r *http.Request
-**/
-func (rt *Router) all$2(w http.ResponseWriter, r *http.Request) {
-	query := response.GetQuery(r)
-	projectId := query.Str("project_id")
-	state := query.Str("state")
-	search := query.Str("search")
-	page := query.ValInt(1, "page")
-	rows := query.ValInt(30, "rows")
-	_select := query.Str("select")
-
-	result, err := All$2(projectId, state, search, page, rows, _select)
-	if err != nil {
-		response.HTTPError(w, r, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	response.LIST(w, r, http.StatusOK, result)
-}
-
 /** El generador agrega estas rutas a Routes() de router.go; si no pudo (router.go editado), copialas:
 	// $2
 	er.ProtectRoute(r, er.Get, "/$5/{id}", rt.get$2ById, PackageName, PackagePath, host)
 	er.ProtectRoute(r, er.Post, "/$5", rt.upSert$2, PackageName, PackagePath, host)
 	er.ProtectRoute(r, er.Put, "/$5/state/{id}", rt.state$2, PackageName, PackagePath, host)
 	er.ProtectRoute(r, er.Delete, "/$5/{id}", rt.delete$2, PackageName, PackagePath, host)
-	er.ProtectRoute(r, er.Get, "/$5", rt.all$2, PackageName, PackagePath, host)
 **/
 `
 
