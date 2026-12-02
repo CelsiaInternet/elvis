@@ -1745,7 +1745,10 @@ spec:
                   key: NATS_PASSWORD
             # CAPTCHA
             - name: RECAPTCHA_KEY
-              value: "0x4AAAAAABtV1cqhc94ExTeOCdTd4EcS4UU"
+              valueFrom:
+                secretKeyRef:
+                  name: secret-$NS
+                  key: RECAPTCHA_KEY
             - name: RECAPTCHA_URL
               value: "https://challenges.cloudflare.com/turnstile/v0/siteverify"
             # SECRET
