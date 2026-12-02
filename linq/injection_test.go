@@ -80,3 +80,39 @@ func TestInjectionRunQuery(t *testing.T) {
 	sql := querySql(t, query)
 	assertNotInjected(t, "RunQuery", sql)
 }
+
+/**
+* injectionJsonEscaped: El payload, ya duplicada la comilla, como debe quedar dentro del JSON (_data).
+**/
+const injectionJsonEscaped = `1'' or ''1''=''1`
+
+/**
+* assertJsonNotInjected: Falla si el payload sale del literal del _data JSON en sql.
+* @param t *testing.T, name, sql string
+**/
+func assertJsonNotInjected(t *testing.T, name, sql string) {
+	t.Helper()
+	if strings.Contains(sql, injectionPayload) {
+		t.Errorf("%s: el valor JSON sale de la comilla (inyección posible):\n%s", name, sql)
+		return
+	}
+	if !strings.Contains(sql, injectionJsonEscaped) {
+		t.Errorf("%s: se esperaba el valor escapado %s dentro del JSON en:\n%s", name, injectionJsonEscaped, sql)
+	}
+}
+
+func TestInjectionSqlInsertData(t *testing.T) {
+	model := queryTestModel()
+	ql := model.Insert(et.Json{"name": "ok", "nota": injectionPayload})
+	model.Consolidate(ql)
+	sql := ql.SqlInsert()
+	assertJsonNotInjected(t, "SqlInsert _data", sql)
+}
+
+func TestInjectionSqlUpdateData(t *testing.T) {
+	model := queryTestModel()
+	ql := model.Update(et.Json{"meta": et.Json{"x": injectionPayload}})
+	model.Consolidate(ql)
+	sql := ql.SqlUpdate()
+	assertJsonNotInjected(t, "SqlUpdate _data", sql)
+}

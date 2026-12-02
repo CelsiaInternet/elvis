@@ -214,6 +214,10 @@ func (s Json) ToEscapeHTML() string {
 
 func (s Json) ToUnquote() string {
 	str := s.ToString()
+	// json.Marshal solo escapa " y \, no la comilla simple, asi que un valor del
+	// JSON con ' se saldria del literal SQL '...'. La duplicamos ('->'') para que
+	// el texto quede dentro del literal (inocuo para valores sin comillas).
+	str = strings.ReplaceAll(str, `'`, `''`)
 	result := strs.Format(`'%v'`, str)
 
 	return result
@@ -233,6 +237,11 @@ func (s Json) ToQuote() string {
 		}
 	}
 	str := s.ToString()
+	// Los unicos llamadores (et.Quote, usado en el jsonb_set de linq/sql.go)
+	// embeben este resultado en un literal SQL '...'. Duplicamos la comilla
+	// simple para que un valor del JSON con ' no se salga del literal; es inocuo
+	// para valores sin comillas (retrocompatible).
+	str = strings.ReplaceAll(str, `'`, `''`)
 
 	return str
 }

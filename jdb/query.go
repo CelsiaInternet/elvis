@@ -44,13 +44,21 @@ func TipoSQL(query string) string {
 	}
 }
 
-// SEGURIDAD: SQLQuote y SQLParse/SQLDDL NO escapan ni parametrizan. SQLDDL hace
-// una sustitucion cruda de $N y se usa solo con identificadores y fragmentos DDL
-// definidos por el desarrollador (nombres de tabla/esquema/columna de modelos,
-// tipos, funciones). Los helpers DDL de create.go/drop.go/connect.go validan sus
-// identificadores con ValidIdentifier (identifier.go) antes de armar el SQL. No
-// uses estas funciones para construir SQL ejecutable con datos externos; usa
-// Query/Command/... con args $N.
+// SEGURIDAD (SQLQuote, SQLDDL, SQLParse): NO escapan ni parametrizan y NO son
+// seguras para datos no confiables (valores del request). Son helpers de DDL del
+// desarrollador:
+//   - SQLDDL hace una sustitucion cruda de $N por %v del arg; se usa solo con
+//     identificadores y fragmentos DDL definidos por el desarrollador (nombres de
+//     tabla/esquema/columna de modelos, tipos, funciones). Sus llamadores en jdb
+//     (create.go/drop.go/connect.go) validan los identificadores con
+//     ValidIdentifier (identifier.go) antes de armar el SQL; el resto viven en
+//     linq/ddl.go y arman indices con identificadores del modelo. No se le debe
+//     meter un escape '' generico: romperia DDL legitimo (tipos, defaults).
+//   - SQLQuote solo cambia ' por " para incrustar un SQL dentro de otro literal.
+//   - SQLParse reinyecta los args en los placeholders $N (via et.Unquote) solo
+//     para construir el mensaje de error de queryContext, no para ejecutar.
+// Para construir SQL ejecutable con datos del cliente usa Query/Command/... con
+// args $N (queryContext ya parametriza).
 
 /**
 * SQLQuote

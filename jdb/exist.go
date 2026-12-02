@@ -87,6 +87,13 @@ func ExistColum(db *DB, schema, table, name string) (bool, error) {
 
 // Exist index
 func ExistIndex(db *DB, schema, table, field string) (bool, error) {
+	// El nombre del indice (<table>_<field>_IDX) se arma por concatenacion, asi
+	// que validamos table/field con la allowlist de identificadores antes de
+	// usarlos. Viene del modelo, no del request: es defensa en profundidad.
+	if err := validIdentifiers(table, field); err != nil {
+		return false, err
+	}
+
 	indexName := strs.Format(`%s_%s_IDX`, strs.Uppcase(table), strs.Uppcase(field))
 	sql := `
 	SELECT EXISTS(
