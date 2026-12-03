@@ -8,7 +8,6 @@ import (
 	"github.com/celsiainternet/elvis/cache"
 	"github.com/celsiainternet/elvis/envar"
 	"github.com/celsiainternet/elvis/et"
-	"github.com/celsiainternet/elvis/event"
 	"github.com/celsiainternet/elvis/logs"
 	"github.com/celsiainternet/elvis/reg"
 	"github.com/celsiainternet/elvis/resilience"
@@ -319,7 +318,7 @@ func (s *WorkFlows) deleteFlow(tag string) bool {
 	}
 
 	flow := s.Flows[tag]
-	event.Publish(EVENT_WORKFLOW_DELETE, flow.ToJson())
+	publish(EVENT_WORKFLOW_DELETE, flow.ToJson())
 	delete(s.Flows, tag)
 
 	return true

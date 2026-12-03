@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/celsiainternet/elvis/et"
-	"github.com/celsiainternet/elvis/event"
 	"github.com/celsiainternet/elvis/logs"
 	"github.com/celsiainternet/elvis/resilience"
 	"github.com/celsiainternet/elvis/utility"
@@ -122,7 +121,7 @@ func (s *Instance) ToString() string {
 **/
 func (s *Instance) Save() error {
 	data := s.ToJson()
-	event.Publish(EVENT_WORKFLOW_STATUS, data)
+	publish(EVENT_WORKFLOW_STATUS, data)
 
 	if s.isDebug {
 		logs.Log("WorkFlows", "save:", data.ToString())

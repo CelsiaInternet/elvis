@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/celsiainternet/elvis/et"
-	"github.com/celsiainternet/elvis/event"
 	"github.com/celsiainternet/elvis/logs"
 )
 
@@ -121,7 +120,7 @@ func (s *Flow) ToJson() et.Json {
 * @return error
 **/
 func (s *Flow) setConfig(format string, args ...any) {
-	event.Publish(EVENT_WORKFLOW_SET, s.ToJson())
+	publish(EVENT_WORKFLOW_SET, s.ToJson())
 	logs.Logf(packageName, format, args...)
 }
 

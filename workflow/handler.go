@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/celsiainternet/elvis/cache"
 	"github.com/celsiainternet/elvis/et"
@@ -18,20 +19,30 @@ import (
 
 var workFlows *WorkFlows
 
+var eventOnce sync.Once
+
+/**
+* init: Solo crea el registro de flujos en memoria. No conecta a NATS ni a Redis
+* (antes hacía event.Load() y panic si NATS no respondía, F-113); la conexión se
+* hace en Load o, de forma perezosa, en el primer evento que publica el paquete.
+**/
 func init() {
 	workFlows = newWorkFlows()
-	_, err := event.Load()
-	if err != nil {
-		panic(err)
-	}
 }
 
 /**
-* Load
+* Load: Conecta a NATS (event.Load, idempotente) y a Redis (cache.Load) y registra el store de instancias.
+* Los servicios deben llamarlo al arrancar; devuelve el error de conexión en vez de hacer panic.
+* @param store instances.Store
 * @return error
 **/
 func Load(store instances.Store) error {
-	_, err := cache.Load()
+	_, err := event.Load()
+	if err != nil {
+		return err
+	}
+
+	_, err = cache.Load()
 	if err != nil {
 		return err
 	}
@@ -42,6 +53,30 @@ func Load(store instances.Store) error {
 	}
 
 	return nil
+}
+
+/**
+* publish: Publica un evento del paquete. Si nadie ha conectado NATS (ni Load ni event.Load del servicio),
+* intenta conectar una sola vez; si falla lo registra en el log y el evento se descarta
+* (event.Publish no hace nada sin conexión), igual que cuando NATS no está.
+* Cubre a los servicios que definen flujos en init() o no llaman Load (p. ej. octopus/api),
+* que antes dependían de la conexión que hacía el init() de este paquete.
+* @param channel string, data et.Json
+* @return error
+**/
+func publish(channel string, data et.Json) error {
+	eventOnce.Do(func() {
+		if event.HealthCheck() {
+			return
+		}
+
+		_, err := event.Load()
+		if err != nil {
+			logs.Logf(packageName, MSG_EVENT_NOT_CONNECTED, err.Error())
+		}
+	})
+
+	return event.Publish(channel, data)
 }
 
 /**

@@ -1,10 +1,13 @@
 package middleware
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/celsiainternet/elvis/cache"
@@ -30,6 +33,8 @@ const (
 	STATUS_PENDING           = "pending"
 	STATUS_OPERATIVE         = "operative"
 	STATUS_FAILED            = "failed"
+	// Largo de la huella del token (caracteres hex del sha256). Debe coincidir con la ingesta de catalog.
+	TOKEN_HASH_LEN = 16
 )
 
 type Result struct {
@@ -66,7 +71,7 @@ type Metrics struct {
 	ServiceName  string        `json:"service_name"`
 	ServiceId    string        `json:"service_id"`
 	RemoteAddr   string        `json:"remote_addr"`
-	Token        string        `json:"token"`
+	TokenHash    string        `json:"token_hash"`
 	Scheme       string        `json:"scheme"`
 	Host         string        `json:"host"`
 	Method       string        `json:"method"`
@@ -92,7 +97,7 @@ func (m *Metrics) ToJson() et.Json {
 		"timestamp":     strs.FormatDateTime("02/01/2006 03:04:05 PM", m.TimeStamp),
 		"service_id":    m.ServiceId,
 		"remote_addr":   m.RemoteAddr,
-		"token":         m.Token,
+		"token_hash":    m.TokenHash,
 		"scheme":        m.Scheme,
 		"host":          m.Host,
 		"method":        m.Method,
@@ -135,6 +140,28 @@ func (m *Telemetry) ToJson() et.Json {
 		"requests_per_day":    m.RequestsPerDay,
 		"requests_limit":      m.RequestsLimit,
 	}
+}
+
+/**
+* TokenHash: Huella del token para telemetría: sha256 del valor sin el prefijo Bearer, en hex y
+* recortado a TOKEN_HASH_LEN. Vacío si no hay token. Es la misma huella que calcula la ingesta de
+* catalog (internal/models/telemetry, tokenHash); el evento telemetry nunca lleva el token completo.
+* @param token string
+* @return string
+**/
+func TokenHash(token string) string {
+	token = strings.TrimSpace(token)
+	if strings.EqualFold(token, "bearer") {
+		token = ""
+	} else if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
+		token = strings.TrimSpace(token[7:])
+	}
+	if token == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(token))
+
+	return hex.EncodeToString(sum[:])[:TOKEN_HASH_LEN]
 }
 
 /**
@@ -204,13 +231,13 @@ func NewMetric(r *http.Request) *Metrics {
 		r.Header.Set("ServiceId", serviceId)
 	}
 
-	token := r.Header.Get("Authorization")
+	tokenHash := TokenHash(r.Header.Get("Authorization"))
 	result := &Metrics{
 		TimeStamp:   timezone.NowTime(),
 		ServiceName: serviceName,
 		ServiceId:   serviceId,
 		RemoteAddr:  remoteAddr,
-		Token:       token,
+		TokenHash:   tokenHash,
 		Host:        hostName,
 		Method:      r.Method,
 		Path:        r.URL.Path,
