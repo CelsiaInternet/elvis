@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/celsiainternet/elvis/cache"
+	"github.com/celsiainternet/elvis/claim"
 	"github.com/celsiainternet/elvis/envar"
 	"github.com/celsiainternet/elvis/et"
 	"github.com/celsiainternet/elvis/event"
@@ -44,18 +45,44 @@ type Result struct {
 
 type ResponseWriterWrapper struct {
 	http.ResponseWriter
-	Size       int
-	StatusCode int
+	Size        int
+	StatusCode  int
+	wroteHeader bool
 }
 
 /**
-* Write
+* WriteHeader: Guarda el primer status escrito (como net/http, ignora los siguientes) y lo pasa al writer.
+* @param statusCode int
+**/
+func (rw *ResponseWriterWrapper) WriteHeader(statusCode int) {
+	if !rw.wroteHeader {
+		rw.StatusCode = statusCode
+		rw.wroteHeader = true
+	}
+	rw.ResponseWriter.WriteHeader(statusCode)
+}
+
+/**
+* Write: Escribe el cuerpo; sin WriteHeader previo el status es 200, como en net/http.
 * @param b []byte
+* @return int, error
 **/
 func (rw *ResponseWriterWrapper) Write(b []byte) (int, error) {
+	if !rw.wroteHeader {
+		rw.StatusCode = http.StatusOK
+		rw.wroteHeader = true
+	}
 	size, err := rw.ResponseWriter.Write(b)
 	rw.Size += size
 	return size, err
+}
+
+/**
+* Unwrap: Writer original, para http.ResponseController (Flush, Hijack).
+* @return http.ResponseWriter
+**/
+func (rw *ResponseWriterWrapper) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
 }
 
 /**
@@ -72,6 +99,9 @@ type Metrics struct {
 	ServiceId    string        `json:"service_id"`
 	RemoteAddr   string        `json:"remote_addr"`
 	TokenHash    string        `json:"token_hash"`
+	ClientId     string        `json:"client_id"`
+	App          string        `json:"app"`
+	Device       string        `json:"device"`
 	Scheme       string        `json:"scheme"`
 	Host         string        `json:"host"`
 	Method       string        `json:"method"`
@@ -93,7 +123,7 @@ type Metrics struct {
 * @return et.Json
 **/
 func (m *Metrics) ToJson() et.Json {
-	return et.Json{
+	result := et.Json{
 		"timestamp":     strs.FormatDateTime("02/01/2006 03:04:05 PM", m.TimeStamp),
 		"service_id":    m.ServiceId,
 		"remote_addr":   m.RemoteAddr,
@@ -110,6 +140,18 @@ func (m *Metrics) ToJson() et.Json {
 		"metric":        m.metrics.ToJson(),
 		"app_name":      m.AppName,
 	}
+	// Identidad del token (F-117): opcional, solo si el request venía autenticado.
+	if m.ClientId != "" {
+		result["client_id"] = m.ClientId
+	}
+	if m.App != "" {
+		result["app"] = m.App
+	}
+	if m.Device != "" {
+		result["device"] = m.Device
+	}
+
+	return result
 }
 
 type Telemetry struct {
@@ -162,6 +204,37 @@ func TokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 
 	return hex.EncodeToString(sum[:])[:TOKEN_HASH_LEN]
+}
+
+/**
+* SetIdentity: client_id, app y device de los claims del contexto (Autentication) o, si no hay, del JWT del header con firma verificada.
+* @param r *http.Request
+**/
+func (m *Metrics) SetIdentity(r *http.Request) {
+	ctx := r.Context()
+	clientId := claim.ClientIdKey.String(ctx, "")
+	if clientId != "" {
+		m.ClientId = clientId
+		m.App = claim.AppKey.String(ctx, "")
+		m.Device = claim.DeviceKey.String(ctx, "")
+		return
+	}
+
+	// Sin claims en el contexto (el apigateway mide antes de autenticar): se verifica la firma del JWT sin ir a Redis.
+	token := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
+		token = strings.TrimSpace(token[7:])
+	} else {
+		return
+	}
+	clm, err := claim.ParceToken(token)
+	if err != nil || clm == nil {
+		return
+	}
+
+	m.ClientId = clm.ID
+	m.App = clm.App
+	m.Device = clm.Device
 }
 
 /**
@@ -246,6 +319,7 @@ func NewMetric(r *http.Request) *Metrics {
 		mark:        timezone.NowTime(),
 		key:         strs.Format(`%s:%s`, r.Method, r.URL.Path),
 	}
+	result.SetIdentity(r)
 	result.metrics = result.CallMetrics()
 
 	return result
@@ -433,18 +507,49 @@ func (m *Metrics) DoneTelemetry(rw *ResponseWriterWrapper) et.Json {
 }
 
 /**
-* DoneRpc
-* @param r et.Json
+* DoneRpc: Cierra la métrica de una llamada RPC exitosa (status 200); si r es un error, status 500.
+* @param r any
 * @return et.Json
 **/
 func (m *Metrics) DoneRpc(r any) et.Json {
+	if err, ok := r.(error); ok {
+		return m.DoneRpcError(err, http.StatusInternalServerError)
+	}
+
 	str, ok := r.(string)
 	if !ok {
 		m.ResponseSize = 0
 	} else {
 		m.ResponseSize = len(str)
 	}
-	m.StatusCode = http.StatusOK
+
+	return m.doneRpc(http.StatusOK)
+}
+
+/**
+* DoneRpcError: Cierra la métrica de una llamada RPC fallida con su status (500 si statusCode no es de error).
+* @param err error, statusCode int
+* @return et.Json
+**/
+func (m *Metrics) DoneRpcError(err error, statusCode int) et.Json {
+	if statusCode < http.StatusBadRequest {
+		statusCode = http.StatusInternalServerError
+	}
+	m.ResponseSize = 0
+	if err != nil {
+		m.ResponseSize = len(err.Error())
+	}
+
+	return m.doneRpc(statusCode)
+}
+
+/**
+* doneRpc
+* @param statusCode int
+* @return et.Json
+**/
+func (m *Metrics) doneRpc(statusCode int) et.Json {
+	m.StatusCode = statusCode
 	m.CallResponseTime()
 	m.CallLatency()
 	m.println()

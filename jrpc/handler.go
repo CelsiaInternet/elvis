@@ -72,7 +72,7 @@ func call(host string, port int, method string, args et.Json, result any) (*midd
 		pipePath := envar.GetStrOs("./.keys", "PIPE_PATH")
 		conn, err := jtls.Deal(pipePath, host, port, 365*24*time.Hour)
 		if err != nil {
-			metric.DoneRpc(err.Error())
+			metric.DoneRpcError(err, http.StatusBadGateway)
 			return metric, err
 		}
 		defer conn.Close()
@@ -82,7 +82,7 @@ func call(host string, port int, method string, args et.Json, result any) (*midd
 
 		err = client.Call(method, args, result)
 		if err != nil {
-			metric.DoneRpc(err.Error())
+			metric.DoneRpcError(err, http.StatusInternalServerError)
 			return metric, err
 		}
 
@@ -97,7 +97,7 @@ func call(host string, port int, method string, args et.Json, result any) (*midd
 	)
 
 	if err != nil {
-		metric.DoneRpc(err.Error())
+		metric.DoneRpcError(err, http.StatusBadGateway)
 		return metric, err
 	}
 
@@ -122,13 +122,13 @@ func call(host string, port int, method string, args et.Json, result any) (*midd
 	case done := <-call.Done:
 
 		if done.Error != nil {
-			metric.DoneRpc(done.Error.Error())
+			metric.DoneRpcError(done.Error, http.StatusInternalServerError)
 			return metric, done.Error
 		}
 
 	case <-time.After(timeOutRead):
 		err := errors.New("rpc timeout")
-		metric.DoneRpc(err.Error())
+		metric.DoneRpcError(err, http.StatusGatewayTimeout)
 
 		return metric, err
 	}

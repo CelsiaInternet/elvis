@@ -1,9 +1,16 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/celsiainternet/elvis/claim"
+	"github.com/celsiainternet/elvis/envar"
 )
 
 /**
@@ -54,5 +61,127 @@ func TestMetricsToJsonSinToken(t *testing.T) {
 	}
 	if strings.Contains(data.ToString(), "abc.def.ghi") {
 		t.Errorf("el token aparece en el evento")
+	}
+}
+
+/**
+* TestResponseWriterWrapperStatus: El wrapper guarda el status real (F-117: antes llegaba 0 al evento del apigateway).
+* @param t *testing.T
+**/
+func TestResponseWriterWrapperStatus(t *testing.T) {
+	rec := httptest.NewRecorder()
+	rw := &ResponseWriterWrapper{ResponseWriter: rec}
+	rw.WriteHeader(http.StatusNotFound)
+	rw.WriteHeader(http.StatusOK)
+	rw.Write([]byte("abc"))
+	if rw.StatusCode != http.StatusNotFound || rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d (recorder %d), quiero 404", rw.StatusCode, rec.Code)
+	}
+	if rw.Size != 3 {
+		t.Errorf("size = %d", rw.Size)
+	}
+
+	// Sin WriteHeader el status implícito es 200.
+	rw = &ResponseWriterWrapper{ResponseWriter: httptest.NewRecorder()}
+	rw.Write([]byte("x"))
+	if rw.StatusCode != http.StatusOK {
+		t.Errorf("status implícito = %d", rw.StatusCode)
+	}
+
+	// Un status inicial (Logger) lo reemplaza el que escribe el handler.
+	rw = &ResponseWriterWrapper{ResponseWriter: httptest.NewRecorder(), StatusCode: http.StatusOK}
+	rw.WriteHeader(http.StatusBadGateway)
+	if rw.StatusCode != http.StatusBadGateway {
+		t.Errorf("status = %d, quiero 502", rw.StatusCode)
+	}
+	if rw.Unwrap() == nil {
+		t.Errorf("Unwrap nil")
+	}
+}
+
+/**
+* TestSetIdentityContext: client_id, app y device salen de los claims del contexto.
+* @param t *testing.T
+**/
+func TestSetIdentityContext(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/x", nil)
+	r.Header.Set("Authorization", "Bearer abc.def.ghi")
+	ctx := context.WithValue(r.Context(), claim.ClientIdKey, "u1")
+	ctx = context.WithValue(ctx, claim.AppKey, "app1")
+	ctx = context.WithValue(ctx, claim.DeviceKey, "dev1")
+	m := &Metrics{}
+	m.SetIdentity(r.WithContext(ctx))
+	if m.ClientId != "u1" || m.App != "app1" || m.Device != "dev1" {
+		t.Errorf("identidad = %q %q %q", m.ClientId, m.App, m.Device)
+	}
+	data := m.ToJson()
+	if data.Str("client_id") != "u1" || data.Str("app") != "app1" || data.Str("device") != "dev1" {
+		t.Errorf("evento = %v", data)
+	}
+	if strings.Contains(data.ToString(), "abc.def.ghi") {
+		t.Errorf("el token aparece en el evento")
+	}
+}
+
+/**
+* TestSetIdentityToken: Sin claims en el contexto, la identidad sale del JWT firmado; uno inválido no da identidad.
+* @param t *testing.T
+**/
+func TestSetIdentityToken(t *testing.T) {
+	secret := envar.GetStr("1977", "SECRET")
+	token, err := claim.GenToken(claim.NewClaim("u2", "app2", "Ana", "ana", "web", "", "", "", time.Hour), secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/x", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	m := &Metrics{}
+	m.SetIdentity(r)
+	if m.ClientId != "u2" || m.App != "app2" || m.Device != "web" {
+		t.Errorf("identidad = %q %q %q", m.ClientId, m.App, m.Device)
+	}
+	if strings.Contains(m.ToJson().ToString(), token) {
+		t.Errorf("el token aparece en el evento")
+	}
+
+	// Firma con otra llave: sin identidad.
+	bad, err := claim.GenToken(claim.NewClaim("u3", "app3", "X", "x", "web", "", "", "", time.Hour), secret+"-otra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+bad)
+	m = &Metrics{}
+	m.SetIdentity(r)
+	if m.ClientId != "" || m.App != "" || m.Device != "" {
+		t.Errorf("token inválido dio identidad: %q %q %q", m.ClientId, m.App, m.Device)
+	}
+	data := m.ToJson()
+	for _, k := range []string{"client_id", "app", "device"} {
+		if _, ok := data[k]; ok {
+			t.Errorf("sin identidad el evento no debe llevar %s", k)
+		}
+	}
+}
+
+/**
+* TestDoneRpcStatus: DoneRpc da 200 y DoneRpcError el status del error (F-117: antes siempre 200).
+* @param t *testing.T
+**/
+func TestDoneRpcStatus(t *testing.T) {
+	m := &Metrics{Method: "RPC", Path: "pkg.Svc.Method", TimeStamp: time.Now()}
+	if data := m.DoneRpc("ok"); data.Int("status_code") != http.StatusOK {
+		t.Errorf("DoneRpc status = %v", data["status_code"])
+	}
+	m = &Metrics{Method: "RPC", Path: "pkg.Svc.Method", TimeStamp: time.Now()}
+	if data := m.DoneRpcError(errors.New("rpc timeout"), http.StatusGatewayTimeout); data.Int("status_code") != http.StatusGatewayTimeout {
+		t.Errorf("DoneRpcError status = %v", data["status_code"])
+	}
+	m = &Metrics{Method: "RPC", Path: "pkg.Svc.Method", TimeStamp: time.Now()}
+	if data := m.DoneRpc(errors.New("x")); data.Int("status_code") != http.StatusInternalServerError {
+		t.Errorf("DoneRpc(error) status = %v", data["status_code"])
+	}
+	m = &Metrics{Method: "RPC", Path: "pkg.Svc.Method", TimeStamp: time.Now()}
+	if data := m.DoneRpcError(errors.New("x"), 0); data.Int("status_code") != http.StatusInternalServerError {
+		t.Errorf("DoneRpcError(0) status = %v", data["status_code"])
 	}
 }

@@ -655,6 +655,14 @@ r.With(middleware.Autentication).With(middleware.Authorization).Get("/admin", ha
 r.With(middleware.Ephemeral).Get("/descarga", handler)
 ```
 
+#### Telemetry event (`telemetry`)
+
+`middleware.NewMetric(r)` measures an HTTP request and `DoneTelemetry(rw)` publishes it on the NATS channel `telemetry` (the apigateway does this for every proxied request; `jrpc` does it for every RPC call with `NewRpcMetric` and `DoneRpc`). The event never carries the token:
+
+- `token_hash`: `middleware.TokenHash(authorization)`, sha256 of the token without `Bearer`, first 16 hex chars.
+- `client_id`, `app`, `device` (optional, only for authenticated requests): taken from the claims that `Autentication` puts in the context or, when the metric is created before authentication (the apigateway), from the `Authorization` JWT after verifying its signature with `SECRET` (no Redis lookup). An invalid token adds nothing. `Metrics.SetIdentity(r)` recomputes them.
+- `status_code`: the real HTTP status. `ResponseWriterWrapper` records the first `WriteHeader` (200 when the handler only calls `Write`). RPC calls report 200 on success, 502 when the host cannot be reached, 504 on timeout and 500 when the remote method fails (`DoneRpcError(err, status)`).
+
 ### 🌐 HTTP router and responses (`router` / `response`)
 
 #### Route registration
