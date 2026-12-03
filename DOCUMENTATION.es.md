@@ -844,6 +844,8 @@ resilience.Restart(instance.Id)
 
 Orquestación de procesos multi-paso con soporte a rollback y expresiones condicionales.
 
+Llama `workflow.Load(store)` al arrancar: conecta a NATS y a Redis y devuelve el error (importar el paquete no conecta). Si nadie conectó, el primer evento del paquete intenta conectar una vez y registra el fallo en el log en vez de hacer panic.
+
 ```go
 import (
     "time"

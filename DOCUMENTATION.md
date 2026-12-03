@@ -845,6 +845,8 @@ resilience.Restart(instance.Id)
 
 Multi-step process orchestration with rollback and conditional expressions.
 
+Call `workflow.Load(store)` at startup: it connects to NATS and Redis and returns the error (importing the package does not connect). If no one connected, the package's first event tries to connect once and logs the failure instead of panicking.
+
 ```go
 import (
     "time"
