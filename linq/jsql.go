@@ -10,9 +10,11 @@ import (
 	"github.com/celsiainternet/elvis/et"
 )
 
+var (
+	QUERY_MAX_LIMIT = 100
+)
+
 const (
-	QUERY_DEFAULT_ROWS           = 100
-	QUERY_MAX_ROWS               = 1000
 	MSG_QUERY_COLUMN_NOT_VALID   = "Columna no valida en la consulta (%s)"
 	MSG_QUERY_OPERATOR_NOT_VALID = "Operador no valido en la consulta (%s)"
 	MSG_QUERY_VALUE_NOT_VALID    = "Valor no valido en la consulta (%s)"
@@ -24,6 +26,16 @@ const (
 	MSG_SEARCH_FIELDS            = "La busqueda requiere entre 1 y %d campos (search.fields)"
 	MSG_SEARCH_FIELD_NOT_VALID   = "Campo no valido en la busqueda (%s)"
 )
+
+/**
+* SetQueryLimit: Cambia QUERY_MAX_LIMIT (tope y default de rows en RunQuery) para todo el proceso y devuelve el valor nuevo.
+* @param max int
+* @return int
+**/
+func SetQueryLimit(max int) int {
+	QUERY_MAX_LIMIT = max
+	return QUERY_MAX_LIMIT
+}
 
 // Comodines de LIKE escapados con \ (el escape por defecto de Postgres) para buscarlos como texto
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -151,7 +163,7 @@ func queryPage(query et.Json) int {
 }
 
 /**
-* queryRows: Filas por pagina de query (rows o su alias limit), QUERY_DEFAULT_ROWS si no viene y como maximo QUERY_MAX_ROWS.
+* queryRows: Filas por pagina de query (rows o su alias limit), QUERY_MAX_LIMIT si no viene y como maximo QUERY_MAX_LIMIT.
 * @param query et.Json
 * @return int
 **/
@@ -161,10 +173,10 @@ func queryRows(query et.Json) int {
 		rows = query.Int("limit")
 	}
 	if rows < 1 {
-		rows = QUERY_DEFAULT_ROWS
+		rows = QUERY_MAX_LIMIT
 	}
-	if rows > QUERY_MAX_ROWS {
-		rows = QUERY_MAX_ROWS
+	if rows > QUERY_MAX_LIMIT {
+		rows = QUERY_MAX_LIMIT
 	}
 
 	return rows

@@ -334,10 +334,10 @@ func TestRunQueryPageAndRows(t *testing.T) {
 		page  int
 		rows  int
 	}{
-		{et.Json{}, 1, QUERY_DEFAULT_ROWS},
+		{et.Json{}, 1, QUERY_MAX_LIMIT},
 		{et.Json{"page": 3, "rows": 20}, 3, 20},
 		{et.Json{"page": -1, "limit": 50}, 1, 50},
-		{et.Json{"rows": 5000}, 1, QUERY_MAX_ROWS},
+		{et.Json{"rows": 5000}, 1, QUERY_MAX_LIMIT},
 	}
 
 	for _, item := range cases {

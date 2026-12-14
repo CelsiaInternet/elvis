@@ -332,7 +332,7 @@ col.LessEq(val)   // <=
 col.Search(val)   // @@ (búsqueda full-text)
 ```
 
-> Estas condiciones pasan el valor por `et.Unquote`, que escapa la comilla simple (la duplica, `'`→`''`) para que un texto no se salga de su literal SQL. Todavía no usa parámetros `$1`, así que para consultas que llegan del cliente prefiere `linq.RunQuery`, que además valida las columnas y los operadores.
+> Estas condiciones pasan el valor por `et.Unquote`, que escapa la comilla simple (la duplica, `'`→`''`) para que el valor no se salga de su literal SQL — para textos y, desde F-108, también dentro de valores JSON/JSONB (la columna `_DATA` y los atributos JSONB que escriben `SqlInsert`/`SqlUpdate`). Todavía no usa parámetros `$1`, así que para consultas que llegan del cliente prefiere `linq.RunQuery`, que además valida las columnas y los operadores.
 
 #### Consulta jsql (`linq.RunQuery`)
 
@@ -349,7 +349,7 @@ query := et.Json{
     "selects":  []string{"_id", "name"},
     "order_by": et.Json{"desc": []string{"date_make"}},
     "page":     1,
-    "rows":     50, // alias limit; 100 por defecto (QUERY_DEFAULT_ROWS), máximo 1000 (QUERY_MAX_ROWS)
+    "rows":     50, // alias limit; 100 por defecto (QUERY_DEFAULT_ROWS), máximo 1000 (QUERY_MAX_LIMIT)
 }
 projectWhere := modelo.Column("project_id").In("-1", projectId)
 list, err := linq.RunQuery(modelo, query, projectWhere)
@@ -359,14 +359,14 @@ list, err := linq.RunQuery(modelo, query, projectWhere)
 
 **Formato de `query`**
 
-| Llave      | Forma                                                         | Qué hace                                                                                                  |
-| ---------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `selects`  | `["_id", "name"]`                                             | Columnas del resultado. Vacío o ausente: todas.                                                           |
-| `wheres`   | `[{ campo: { operador: valor } }, …]`                         | Condiciones con AND. `{ "and": { campo: {…} } }` u `{ "or": { campo: {…} } }` usan ese conector.          |
-| `order_by` | `{ "asc": [...], "desc": [...] }`                             | Primero los `asc`, luego los `desc`.                                                                      |
-| `search`   | `{ "value": "ana gomez", "fields": ["name", "description"] }` | Búsqueda de texto libre (contrato de los `/query` de catalog), ver abajo.                                 |
-| `page`     | número                                                        | Página pedida; 1 si no viene o es menor que 1.                                                            |
-| `rows`     | número                                                        | Filas por página (alias `limit`). 100 por defecto (`QUERY_DEFAULT_ROWS`), máximo 1000 (`QUERY_MAX_ROWS`). |
+| Llave      | Forma                                                         | Qué hace                                                                                                   |
+| ---------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `selects`  | `["_id", "name"]`                                             | Columnas del resultado. Vacío o ausente: todas.                                                            |
+| `wheres`   | `[{ campo: { operador: valor } }, …]`                         | Condiciones con AND. `{ "and": { campo: {…} } }` u `{ "or": { campo: {…} } }` usan ese conector.           |
+| `order_by` | `{ "asc": [...], "desc": [...] }`                             | Primero los `asc`, luego los `desc`.                                                                       |
+| `search`   | `{ "value": "ana gomez", "fields": ["name", "description"] }` | Búsqueda de texto libre (contrato de los `/query` de catalog), ver abajo.                                  |
+| `page`     | número                                                        | Página pedida; 1 si no viene o es menor que 1.                                                             |
+| `rows`     | número                                                        | Filas por página (alias `limit`). 100 por defecto (`QUERY_DEFAULT_ROWS`), máximo 1000 (`QUERY_MAX_LIMIT`). |
 
 - Operadores: `eq` (`=`), `neg` (`!=`), `in` (lista), `like` (`ILIKE`, sin distinguir mayúsculas; los `%` los pone el cliente), `more` (`>`), `less` (`<`), `moreEq` (`>=`), `lessEq` (`<=`). Los nombres de operador distinguen mayúsculas; `and`/`or` no.
 - Un campo puede llevar varios operadores (`{ "date_make": { "more": "2026-01-01", "less": "2026-12-31" } }`): el primero lleva el conector y los demás van con AND.

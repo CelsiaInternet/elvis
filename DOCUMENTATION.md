@@ -332,7 +332,7 @@ col.LessEq(val)   // <=
 col.Search(val)   // @@ (búsqueda full-text)
 ```
 
-> These conditions pass the value through `et.Unquote`, which escapes the single quote (doubles it, `'`→`''`) so a string value stays inside its SQL literal. It does not yet use `$1` bind parameters, so for queries that come from the client prefer `linq.RunQuery`, which also validates the columns and operators.
+> These conditions pass the value through `et.Unquote`, which escapes the single quote (doubles it, `'`→`''`) so the value stays inside its SQL literal — for string values and, since F-108, inside JSON/JSONB values too (the `_DATA` column and JSONB attributes written by `SqlInsert`/`SqlUpdate`). It does not yet use `$1` bind parameters, so for queries that come from the client prefer `linq.RunQuery`, which also validates the columns and operators.
 
 #### jsql query (`linq.RunQuery`)
 
@@ -349,7 +349,7 @@ query := et.Json{
     "selects":  []string{"_id", "name"},
     "order_by": et.Json{"desc": []string{"date_make"}},
     "page":     1,
-    "rows":     50, // alias limit; 100 por defecto (QUERY_DEFAULT_ROWS), máximo 1000 (QUERY_MAX_ROWS)
+    "rows":     50, // alias limit; 100 por defecto (QUERY_DEFAULT_ROWS), máximo 1000 (QUERY_MAX_LIMIT)
 }
 projectWhere := modelo.Column("project_id").In("-1", projectId)
 list, err := linq.RunQuery(modelo, query, projectWhere)
@@ -366,7 +366,7 @@ list, err := linq.RunQuery(modelo, query, projectWhere)
 | `order_by` | `{ "asc": [...], "desc": [...] }`                             | The `asc` fields first, then the `desc` ones.                                                             |
 | `search`   | `{ "value": "ana gomez", "fields": ["name", "description"] }` | Free-text search (the contract of catalog's `/query` routes), see below.                                  |
 | `page`     | number                                                        | Requested page; 1 when missing or lower than 1.                                                           |
-| `rows`     | number                                                        | Rows per page (alias `limit`). 100 by default (`QUERY_DEFAULT_ROWS`), at most 1000 (`QUERY_MAX_ROWS`).    |
+| `rows`     | number                                                        | Rows per page (alias `limit`). 100 by default (`QUERY_DEFAULT_ROWS`), at most 1000 (`QUERY_MAX_LIMIT`).   |
 
 - Operators: `eq` (`=`), `neg` (`!=`), `in` (list), `like` (`ILIKE`, case-insensitive; the client adds the `%`), `more` (`>`), `less` (`<`), `moreEq` (`>=`), `lessEq` (`<=`). Operator names are case-sensitive; `and`/`or` are not.
 - A field can carry several operators (`{ "date_make": { "more": "2026-01-01", "less": "2026-12-31" } }`): the first one takes the connector and the others go with AND.

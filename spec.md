@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Librería Go (`github.com/celsiainternet/elvis`) con las primitivas de infraestructura de los microservicios de Celsia Internet: tipos comunes, base de datos y ORM, caché, eventos, autenticación, router HTTP, RPC entre servicios y envíos, más un generador de proyectos y un marco de trabajo para agentes. La consumen casi todos los servicios Go del workspace; dentro del `go.work` compilan contra esta copia y fuera de él contra el último tag (`v1.1.325`).
+Librería Go (`github.com/celsiainternet/elvis`) con las primitivas de infraestructura de los microservicios de Celsia Internet: tipos comunes, base de datos y ORM, caché, eventos, autenticación, router HTTP, RPC entre servicios y envíos, más un generador de proyectos y un marco de trabajo para agentes. La consumen casi todos los servicios Go del workspace; dentro del `go.work` compilan contra esta copia y fuera de él contra el último tag (`v1.1.337`).
 
 ## Arquitectura y estado por capa
 
@@ -38,6 +38,7 @@ Librería Go (`github.com/celsiainternet/elvis`) con las primitivas de infraestr
 | H5 | `request`: el timeout cancela la petición en curso (`context.WithTimeout`) | 1 | 0 |
 | S1 | `secret`: AES-256-GCM con formato `v1:` compatible con catalog y send | 2 | 1 |
 | S2 | `linq`: las condiciones `Column.Eq/In/Like/...` escapan la comilla simple | 2 | 1 |
+| S3 | `et`/`linq`/`jquery`: el escape de la comilla simple también cubre los valores JSON/JSONB (`et.ToUnquote`/`ToQuote`, el `_DATA` de `SqlInsert`/`SqlUpdate` y `jquery.renderValue`) (F-108) | 2 | 1 |
 | G1 | `cmd/create` + `create/v1`: proyecto, microservicio, modelo y RPC con plantillas que compilan contra el último tag | 3 | 1 |
 | G2 | `cmd/install` y `agentsguide`: prepara el proyecto e instala el marco para agentes sin fijar versiones | 2 | 0.5 |
 | O1 | `resilience` y `workflow`: reintentos y flujos multi-paso con rollback | 2 | 0.5 |
@@ -45,7 +46,7 @@ Librería Go (`github.com/celsiainternet/elvis`) con las primitivas de infraestr
 | Q1 | `go build ./...` y `go vet ./...` pasan | 1 | 1 |
 | Q2 | `go test ./...` pasa completo | 2 | 0 |
 | Q3 | Pruebas de `jdb`, `linq` (CRUD), `cache`, `event` NATS y `jrpc` contra servicios reales | 3 | 0 |
-| D1 | README en inglés y en español con la misma estructura, instalación primero | 1 | 1 |
+| D1 | README en inglés y en español solo con el capítulo de instalación y enlace a la documentación completa (`DOCUMENTATION.md`/`DOCUMENTATION.es.md`), versionada | 1 | 1 |
 | D2 | `CLAUDE.md` alineado con el código | 1 | 1 |
 
 Notas de estado:
@@ -56,6 +57,7 @@ Notas de estado:
 - **H4**: `request/request_test.go` cubre el `Content-Type` por defecto (JSON y formulario); `multipart/form-data` no tiene prueba.
 - **H5**: el timeout solo abandona el resultado; la petición sigue viva hasta el timeout del cliente (120 min).
 - **S2**: desde el parche F-99 (2026-12-01) `et.Unquote` escapa la comilla simple duplicándola (`'`→`''`), así que tanto el camino normal (`Column.Eq/In/Like/...`, `SqlInsert`, `SqlUpdate`) como `RunQuery` dejan el valor dentro de su literal SQL. Verificado con `linq/injection_test.go` (`go test ./linq/`, 5/5): `Column.In("-1", "1' or '1'='1")` arma `PROJECT_ID IN ('-1','1'' or ''1''=''1')`. Subido a 1: el requisito pide escapar la comilla, lo cual se cumple y se verifica. Falta aún la parametrización real con `$1` (no es lo que mide S2; queda como mejora futura).
+- **S3**: la re-auditoría F-108 (2026-12-14) encontró que `et.ToUnquote`/`ToQuote` envolvían el JSON en comillas simples sin escapar la comilla interna (`json.Marshal` solo escapa `"` y `\`), así que un `'` dentro de un valor JSON/JSONB (el `_DATA` y los atributos de `SqlInsert`/`SqlUpdate`, y los valores objeto en `jquery.renderValue`) se salía del literal. El parche duplica la comilla también en el JSON serializado. Verificado con `linq/injection_test.go` 7/7 (se sumaron `TestInjectionSqlInsertData` y `TestInjectionSqlUpdateData`) y `et/unquote_test.go`. Sigue sin `$1` (mejora futura). Endurecimiento adicional F-108: `jdb/exist.go` valida el nombre de índice con `ValidIdentifier` y se reforzó la doc de `jdb.SQLDDL`/`SQLParse`/`SQLQuote` (no son para datos del cliente). Seguridad del generador: se retiró del template StatefulSet la clave Cloudflare `RECAPTCHA_KEY` hardcodeada (ahora `secretKeyRef`).
 - **F-99 (endurecimiento, sin requisito propio)**: además de S2, el parche duplica el carácter de comillado en `QuoteIdent` de los 5 dialectos de `jquery`, valida las llaves raíz del JSON en `jquery/builder.go` (rechaza desconocidas), sanea la clave del atributo JSONB en `linq.SqlUpdate`, valida los identificadores DDL de `jdb` con `ValidIdentifier` (`jdb/identifier.go`, usado en `create.go`/`drop.go`/`connect.go`), deja de publicar los `args` del cliente en `EVENT_SQL_ERROR`/`JDB_SQL_DEBUG` (solo `args_count`) y protege el mapa global `dt.Resilencia` con `sync.Mutex`. Pruebas: `et/unquote_test.go`, `jquery/test/injection_test.go`, `jdb/identifier_test.go`, `dt/resilience_test.go`.
 - **Q2**: falla `TestJQuery_MultipleColumnsAreAnded` (`jquery/test/jquery_test.go:84`: `'and' debe ser un arreglo de objetos condicion`); es la única causa de que `go test ./...` no esté verde. Tras el parche F-99 ninguna prueba de inyección falla.
 - **B1–B3, B5, C1, C2, C4, H1–H3, G2, O1, O2**: compilan y los usan los servicios en producción, pero no tienen pruebas automáticas ni se probaron en esta revisión.
@@ -69,14 +71,14 @@ Notas de estado:
 | B | 13 | 8 | 5 |
 | C | 11 | 6 | 5 |
 | H | 9 | 4 | 5 |
-| S | 4 | 4 | 0 |
+| S | 6 | 6 | 0 |
 | G | 5 | 4 | 1 |
 | O | 3 | 1,5 | 1,5 |
 | Q | 6 | 1 | 5 |
 | D | 2 | 2 | 0 |
-| **Total** | **53** | **30,5** | **22,5** |
+| **Total** | **55** | **32,5** | **22,5** |
 
-Brecha actual: 42,5 % (22,5 de 53 pts)
+Brecha actual: 40,9 % (22,5 de 55 pts)
 
 ## Orden sugerido
 
@@ -99,6 +101,13 @@ Brecha actual: 42,5 % (22,5 de 53 pts)
 - `go test ./...` sigue sin estar verde únicamente por Q2; no por inyección.
 - No se corrió `go build`/`go vet` completo en esta revisión de docs; no se tocó código `.go`.
 
+### Verificación (2026-12-14, F-108)
+
+- `go build ./...` y `go test ./et/ ./linq/ ./jdb/ ./dt/`: pasan. `go test ./linq/ -run TestInjection`: 7/7. `go test ./jquery/...`: solo falla `TestJQuery_MultipleColumnsAreAnded` (Q2), ningún fallo de inyección nuevo.
+- Dependientes del workspace `octopus/api` y `catalog/api`: `go build ./...` pasa contra la copia local de elvis (el cambio de `et` es retrocompatible).
+- No se probó contra Postgres/Redis/NATS: las pruebas son del SQL generado.
+- Documentación reestructurada: `README.md`/`README.es.md` quedan solo con instalación + enlace; el cuerpo se movió a `DOCUMENTATION.md`/`DOCUMENTATION.es.md` (versionados).
+
 ## Historial
 
 | Fecha | Cambio | Brecha |
@@ -106,3 +115,4 @@ Brecha actual: 42,5 % (22,5 de 53 pts)
 | 2026-11-18 | Spec inicial (F-39): 26 requisitos en 8 bloques, estado según build, vet y pruebas | 46,2 % |
 | 2026-11-30 | S2 confirmado con `linq/injection_test.go` (F-99); estado sin cambio | 46,2 % |
 | 2026-12-01 | S2 a 1: `et.Unquote` escapa la comilla simple (F-99), `linq/injection_test.go` pasa 5/5; endurecimiento en `jquery`/`jdb`/`dt` | 42,5 % |
+| 2026-12-14 | S3 nuevo (F-108): el escape cubre también los valores JSON/JSONB (`et.ToUnquote`/`ToQuote`), `linq/injection_test.go` 7/7; `jdb/exist.go` valida el índice; se retiró la clave Cloudflare del template. D1 actualizado al split README/DOCUMENTATION | 40,9 % |
