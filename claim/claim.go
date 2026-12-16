@@ -229,6 +229,84 @@ func DeleteTokeByToken(token string) error {
 * @param token string
 * @return *Claim, error
 **/
+func UnserialToken(token string) (et.Json, error) {
+	secret := envar.GetStr("1977", "SECRET")
+	jToken, err := jwt.Parse(token, func(*jwt.Token) (interface{}, error) {
+		return []byte(secret), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !jToken.Valid {
+		return nil, errors.New(MSG_TOKEN_INVALID)
+	}
+
+	claim, ok := jToken.Claims.(jwt.MapClaims)
+	if !ok {
+		return nil, errors.New(MSG_REQUIRED_INVALID)
+	}
+
+	result := et.Json{}
+	app, ok := claim["app"].(string)
+	if ok {
+		result.Set("app", app)
+	}
+
+	id, ok := claim["id"].(string)
+	if ok {
+		result.Set("id", id)
+	}
+
+	name, ok := claim["name"].(string)
+	if ok {
+		result.Set("name", name)
+	}
+
+	username, ok := claim["username"].(string)
+	if ok {
+		result.Set("username", username)
+	}
+
+	device, ok := claim["device"].(string)
+	if ok {
+		result.Set("device", device)
+	}
+
+	second, ok := claim["duration"].(float64)
+	duration := time.Duration(second)
+	if ok {
+		result.Set("duration", duration)
+	}
+
+	projectId, ok := claim["projectId"].(string)
+	if ok {
+		result.Set("projectId", projectId)
+	}
+
+	profileId, ok := claim["profileId"].(string)
+	if ok {
+		result.Set("profileId", profileId)
+	}
+
+	exp, ok := claim["exp"].(float64)
+	if ok {
+		result.Set("exp", exp)
+	}
+
+	tag, ok := claim["tag"].(string)
+	if ok {
+		result.Set("tag", tag)
+	}
+
+	return result, nil
+}
+
+/**
+* ParceToken
+* @param token string
+* @return *Claim, error
+**/
 func ParceToken(token string) (*Claim, error) {
 	secret := envar.GetStr("1977", "SECRET")
 	jToken, err := jwt.Parse(token, func(*jwt.Token) (interface{}, error) {
