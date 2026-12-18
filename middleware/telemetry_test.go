@@ -185,3 +185,66 @@ func TestDoneRpcStatus(t *testing.T) {
 		t.Errorf("DoneRpcError(0) status = %v", data["status_code"])
 	}
 }
+
+/**
+* TestToJsonSinConexion: Un request HTTP normal no publica duration ni request_size (F-144).
+* @param t *testing.T
+**/
+func TestToJsonSinConexion(t *testing.T) {
+	m := &Metrics{Method: http.MethodGet, Path: "/x", TimeStamp: time.Now(), ResponseSize: 10}
+	data := m.DoneTelemetry(&ResponseWriterWrapper{StatusCode: http.StatusOK, Size: 10})
+	for _, key := range []string{"duration", "request_size"} {
+		if _, ok := data[key]; ok {
+			t.Errorf("un request HTTP no debe llevar %s: %v", key, data)
+		}
+	}
+	if m.Upgraded() {
+		t.Errorf("sin CallUpgrade no debe quedar como conexión")
+	}
+}
+
+/**
+* TestDoneConnection: Con upgrade el evento lleva status 101, duration (conexión completa), request_size
+* (cliente->servicio), response_size (servicio->cliente) y latency del handshake (F-144).
+* @param t *testing.T
+**/
+func TestDoneConnection(t *testing.T) {
+	m := &Metrics{Method: http.MethodGet, Path: "/ws", TimeStamp: time.Now(), mark: time.Now()}
+	time.Sleep(5 * time.Millisecond)
+	m.CallUpgrade()
+	handshake := m.Latency
+	time.Sleep(30 * time.Millisecond)
+	data := m.DoneConnection(&ResponseWriterWrapper{StatusCode: http.StatusSwitchingProtocols, Size: 120}, 45)
+
+	if data.Int("status_code") != http.StatusSwitchingProtocols {
+		t.Errorf("status_code = %v", data["status_code"])
+	}
+	if data.Int("response_size") != 120 || data.Int("request_size") != 45 {
+		t.Errorf("response_size = %v request_size = %v", data["response_size"], data["request_size"])
+	}
+	duration, ok := data["duration"].(time.Duration)
+	if !ok || duration < 35*time.Millisecond {
+		t.Errorf("duration = %v", data["duration"])
+	}
+	if m.Latency != handshake || m.Latency >= duration {
+		t.Errorf("latency debe ser el handshake (%s), llegó %s con duration %s", handshake, m.Latency, duration)
+	}
+}
+
+/**
+* TestDoneConnectionSinUpgrade: Sin upgrade (rechazo o destino caído) DoneConnection es DoneTelemetry.
+* @param t *testing.T
+**/
+func TestDoneConnectionSinUpgrade(t *testing.T) {
+	m := &Metrics{Method: http.MethodGet, Path: "/ws", TimeStamp: time.Now()}
+	data := m.DoneConnection(&ResponseWriterWrapper{StatusCode: http.StatusBadGateway, Size: 30}, 99)
+	if data.Int("status_code") != http.StatusBadGateway || data.Int("response_size") != 30 {
+		t.Errorf("status_code = %v response_size = %v", data["status_code"], data["response_size"])
+	}
+	if _, ok := data["duration"]; ok {
+		t.Errorf("sin upgrade no debe llevar duration: %v", data)
+	}
+	if _, ok := data["request_size"]; ok {
+		t.Errorf("sin upgrade no debe llevar request_size: %v", data)
+	}
+}

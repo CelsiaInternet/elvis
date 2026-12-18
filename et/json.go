@@ -744,6 +744,16 @@ func (s Json) Update(fromJson Json) error {
 	return nil
 }
 
+/**
+* IsExist return if the json has the key
+* @param key string
+* @return bool
+**/
+func (s Json) IsExist(key string) bool {
+	_, ok := s[key]
+	return ok
+}
+
 func (s Json) IsDiferent(new Json) bool {
 	return IsDiferent(s, new)
 }

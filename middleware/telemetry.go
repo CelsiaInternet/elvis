@@ -113,9 +113,16 @@ type Metrics struct {
 	Latency      time.Duration `json:"latency"`
 	AppName      string        `json:"app_name"`
 	OverLimit    bool          `json:"over_limit"`
-	key          string
-	mark         time.Time
-	metrics      Telemetry
+	// Conexión de larga duración (WebSocket, F-144): solo se publican si hubo upgrade (CallUpgrade).
+	// Duration es el tiempo total de la conexión, desde TimeStamp hasta el cierre; RequestSize son los
+	// bytes cliente->servicio. En una conexión ResponseSize son los bytes servicio->cliente y Latency
+	// y ResponseTime miden solo el handshake (hasta el 101).
+	Duration    time.Duration `json:"duration,omitempty"`
+	RequestSize int           `json:"request_size,omitempty"`
+	key         string
+	mark        time.Time
+	metrics     Telemetry
+	upgraded    bool
 }
 
 /**
@@ -149,6 +156,11 @@ func (m *Metrics) ToJson() et.Json {
 	}
 	if m.Device != "" {
 		result["device"] = m.Device
+	}
+	// Conexión de larga duración (F-144): opcional, solo si hubo upgrade; un request HTTP no los lleva.
+	if m.upgraded {
+		result["duration"] = m.Duration
+		result["request_size"] = m.RequestSize
 	}
 
 	return result
@@ -397,6 +409,31 @@ func (m *Metrics) CallLatency() {
 }
 
 /**
+* CallUpgrade: Marca el upgrade (101) de una conexión de larga duración (WebSocket). Latency y
+* ResponseTime quedan con el tiempo del handshake y el evento llevará duration y request_size.
+**/
+func (m *Metrics) CallUpgrade() {
+	m.CallResponseTime()
+	m.CallLatency()
+	m.upgraded = true
+}
+
+/**
+* Upgraded: Indica si la métrica es de una conexión que hizo upgrade (CallUpgrade).
+* @return bool
+**/
+func (m *Metrics) Upgraded() bool {
+	return m.upgraded
+}
+
+/**
+* CallDuration: Duración total de la conexión, desde TimeStamp hasta ahora.
+**/
+func (m *Metrics) CallDuration() {
+	m.Duration = time.Since(m.TimeStamp)
+}
+
+/**
 * CallMetrics
 * @return Telemetry
 **/
@@ -452,6 +489,9 @@ func (m *Metrics) println() et.Json {
 		lg.CW(w, lg.NRed, " Latency:%s", m.Latency)
 	}
 	lg.CW(w, lg.NWhite, " Response:%s", m.ResponseTime)
+	if m.upgraded {
+		lg.CW(w, lg.NCyan, " Duration:%s Up:%.2f%s", m.Duration, float64(m.RequestSize)/1024, "KB")
+	}
 	if m.metrics.RequestsPerSecond > m.metrics.RequestsLimit {
 		lg.CW(w, lg.NRed, " - Request:S:%vM:%vH:%vD:%vL:%v", m.metrics.RequestsPerSecond, m.metrics.RequestsPerMinute, m.metrics.RequestsPerHour, m.metrics.RequestsPerDay, m.metrics.RequestsLimit)
 	} else if m.metrics.RequestsPerSecond > int64(float64(m.metrics.RequestsLimit)*0.6) {
@@ -503,6 +543,28 @@ func (m *Metrics) DoneHTTP(rw *ResponseWriterWrapper) et.Json {
 **/
 func (m *Metrics) DoneTelemetry(rw *ResponseWriterWrapper) et.Json {
 	m.DoneHTTP(rw)
+	return m.telemetry()
+}
+
+/**
+* DoneConnection: Cierra la métrica de una conexión de larga duración (WebSocket) y publica el evento
+* telemetry. Status y bytes servicio->cliente (response_size) salen de rw; requestSize son los bytes
+* cliente->servicio. Con upgrade (CallUpgrade) agrega duration y request_size y deja latency y
+* response_time con el handshake; sin upgrade (el destino rechazó o no respondió) es igual a DoneTelemetry.
+* @param rw *ResponseWriterWrapper, requestSize int
+* @return et.Json
+**/
+func (m *Metrics) DoneConnection(rw *ResponseWriterWrapper, requestSize int) et.Json {
+	if !m.upgraded {
+		return m.DoneTelemetry(rw)
+	}
+
+	m.StatusCode = rw.StatusCode
+	m.ResponseSize = rw.Size
+	m.RequestSize = requestSize
+	m.CallDuration()
+	m.println()
+
 	return m.telemetry()
 }
 

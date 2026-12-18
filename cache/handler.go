@@ -172,6 +172,18 @@ func Decr(key string) int64 {
 }
 
 /**
+* All
+* @return int64, error
+**/
+func All() (int64, error) {
+	total, err := conn.DBSize(conn.ctx).Result()
+	if err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+/**
 * LPush
 * @param key string, val string
 * @return error
