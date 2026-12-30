@@ -17,7 +17,8 @@
 | Cache (`cache`, `mem`)                          | Redis with pub/sub and an in-memory cache with TTL.                                                                                                                |
 | Events (`event`)                                | Local and NATS events (`Subscribe`, `Queue`, `Stack`), jobs with state (`Work`) and reports to the central error registry (`event.Error`).                         |
 | Authentication (`claim`, `middleware`)          | JWT tokens stored in Redis (regular, with project/profile, and ephemeral) and middleware for authentication, authorization, CORS, logging, request id and recover. |
-| Router (`router`, `response`)                   | Public, protected and permission-checked chi routes that publish themselves to the API Gateway; response helpers and paginated streaming.                          |
+| Router (`router`, `response`)                   | Public, protected and permission-checked chi routes that publish themselves to the API Gateway, plus static routes for frontends (`PushStatic`); response helpers and paginated streaming. |
+| Backend for Frontend (`bff`)                    | Serves an embedded SPA with a cookie session in Redis, CSRF, CSP with nonce, per-session and per-IP limits, runtime config and a proxy that adds the service token. |
 | RPC (`jrpc`)                                    | TCP RPC between services with a Redis registry, typed calls and an optional single proxy (`PIPE_HOST`).                                                            |
 | Notifications (`service`)                       | SMS, WhatsApp, email and OTP through RPC to the send and otp services, falling back to `event.Work`.                                                               |
 | HTTP client (`request`)                         | HTTP verbs with TLS, timeout, JSON, form and `multipart/form-data`.                                                                                                |
@@ -727,6 +728,78 @@ func handler(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+#### Static routes for frontends (`PushStatic`)
+
+`router.PushStatic(path, origin, mode, fallback, version, packageName)` publishes on `event:apigateway:set:router` a route with `kind: "static"`, `method: GET`, `path: <path>/*` and `resolve: <origin>/*`, with the same fields as `github.com/cgalvisleon/et/router` (`_id`/`id` = `router.StaticId(path)` = `GET:<path>/*`, `mode`, `fallback`, `version`, `package_name`). `mode` is `router.ModeProxy` (the gateway copies the files) or `router.ModeRedirect` (it answers 302 to the origin); `fallback` is the SPA entry file (`index.html`). `router.RemoveStatic(id)` publishes `event:apigateway:remove:router` with `{id}`. The routes are kept in memory: when the gateway publishes `event:apigateway:reset:router` (or `<that>:<packageName>`), one replica per package (queue `stack:<packageName>`) publishes its static routes again, and the older `APIGATEWAY_RESET` now republishes each route on its own event (static on `set:router`, the rest on `APIGATEWAY_SET_RESOLVE`). Test: `go test ./router/`.
+
+```go
+import "github.com/celsiainternet/elvis/router"
+
+// GET /components/payments/* -> http://component-payment/*
+id := router.PushStatic("/components/payments", "http://component-payment", router.ModeProxy, "index.html", 1, "component-payment")
+
+// Más tarde, para quitarla del gateway
+router.RemoveStatic(id) // id == router.StaticId("/components/payments")
+```
+
+### 🧩 Backend for Frontend (`bff`)
+
+`bff.New(bff.Config{...})` builds the server of a frontend with its `dist` embedded as an `fs.FS`; `Handler()` returns the `http.Handler`. The browser never sees a token or key: the session is an opaque cookie and the service token is added by the BFF.
+
+- **Session**: `GET <prefix><api>/session` (`ApiPrefix`, default `/api`) creates or renews the session and answers `{csrf, header, ttl}`; `DELETE` revokes it (needs the CSRF header). The cookie is `__Host-sid` (`CookieName`): HttpOnly, Secure, SameSite=Strict, `Path=/` and no `Domain`, so every BFF of the same host shares one session per browser. Its data lives in the `Store` under `bff:session:<id>` with a sliding TTL (`SessionTTL`, 30 min). `Store` is `RedisStore` (default, needs `cache.Load`) or `MemoryStore` (tests).
+- **API calls**: every other `<api>/...` request needs `Sec-Fetch-Site`/`Origin` of the same host (by `X-Forwarded-Host` or `AllowedOrigins`; otherwise 403), an allowed `Route` (method + path prefix; otherwise 404), a session (401), the CSRF header (`X-CSRF-Token`) on POST/PUT/PATCH/DELETE (403) and the limits of its group (429). `IPLimits` and `SessionLimits` are fixed windows per group; `bff.AllGroups` (`*`) counts every API call and `bff.SessionGroup` limits new sessions per IP. The client IP comes from `X-Forwarded-For` with `TrustedProxyHops`. The call is proxied in streaming to `ApiURL` with `Authorization: Bearer <ApiKey>`, `X-Forwarded-For`, the `ForwardHeaders` and the `Inject` headers or JSON fields (credentials from env/Secret), never the browser's cookies or `Authorization`; the API's `Set-Cookie` never reaches the browser. Body capped by `MaxBody` (1 MiB, 413). No CORS on the API.
+- **Static files**: `index.html` (and the SPA fallback for a path without extension that asks for `text/html`) gets a new nonce on every `<script>` and `<link rel="modulepreload">`, a CSP with that nonce (`CSP` adds sources; `CSPReportOnly` only reports), `nosniff`, `Referrer-Policy`, HSTS and `frame-ancestors`. Entry files are `no-cache`, hashed files `immutable`, the rest 5 minutes. `CorsOrigins` enables CORS for static files only (Module Federation hosts).
+- **Runtime config**: `PublicConfig` (values from env/ConfigMap, never secrets) plus `apiPath` and `csrfHeader` go into `window.__APP_CONFIG__` (`ConfigVar`) and `/config.json`, so one image serves every environment.
+- **Registration**: `Register()` publishes `GET <prefix>/*` with `router.PushStatic` and `<prefix><api>/*` for GET, POST, PUT, PATCH and DELETE with `router.PushApiGateway` (the static route drops cookies, the API needs them). It needs `Name`, `Prefix` and `Origin`; `Routes()` returns those routes without publishing them. The handler accepts the path with or without the prefix.
+
+```go
+import (
+    "embed"
+    "io/fs"
+    "net/http"
+    "os"
+    "time"
+
+    "github.com/celsiainternet/elvis/bff"
+    "github.com/celsiainternet/elvis/cache"
+    "github.com/celsiainternet/elvis/event"
+)
+
+//go:embed all:dist
+var embedded embed.FS
+
+func main() {
+    cache.Load() // las sesiones y los límites viven en Redis (RedisStore)
+    dist, _ := fs.Sub(embedded, "dist")
+
+    server, err := bff.New(bff.Config{
+        Name:   "component-payment",
+        Prefix: "/components/payments",
+        Origin: "http://component-payment", // a dónde reenvía el apigateway
+        Files:  dist,
+        ApiURL: "http://apigateway:3300/services",
+        ApiKey: os.Getenv("API_KEY"), // token de servicio: nunca llega al navegador
+        Routes: []bff.Route{
+            {Method: http.MethodPost, Prefix: "/payments/search", Group: "search"},
+        },
+        IPLimits:      map[string]bff.Limit{bff.AllGroups: {Max: 10, Window: time.Second}},
+        SessionLimits: map[string]bff.Limit{"search": {Max: 30, Window: 15 * time.Minute}},
+        PublicConfig:  map[string]any{"campaign": os.Getenv("CAMPAIGN")},
+    })
+    if err != nil {
+        panic(err)
+    }
+
+    if _, err := event.Load(); err == nil {
+        server.Register() // PushStatic + rutas <prefijo>/api/* en el apigateway
+    }
+
+    http.ListenAndServe(":3600", server.Handler())
+}
+```
+
+Tests: `go test ./bff/` (with `MemoryStore`; not run against Redis or NATS).
+
 ### 🌍 Outbound HTTP client (`request`)
 
 Client to call other services. Every function returns `(*request.Body, request.Status)`.
@@ -1019,6 +1092,7 @@ The documentation lives in three files: this `README.md` (English), `README.es.m
 elvis/
 ├── agentsguide/    # Agents framework; Install() writes it into CLAUDE.md and AGENTS.md
 ├── authorization/  # Permission model (linq) with set/del events
+├── bff/            # Backend for Frontend: embedded SPA, cookie session, CSRF, CSP, limits, API proxy
 ├── cache/          # Redis client (Set, Get, Delete, Pub/Sub)
 ├── claim/          # JWT: generation, validation, invalidation
 ├── cmd/

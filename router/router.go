@@ -64,6 +64,7 @@ func initRouter(name string) {
 		}
 
 		resetApigateway()
+		resetStatic()
 	}
 }
 
@@ -182,14 +183,14 @@ func pushApiGateway(method, path, packagePath, host string, params et.Json, body
 func resetApigateway() {
 	event.Stack(APIGATEWAY_RESET, func(m event.EvenMessage) {
 		for _, r := range router.routes {
-			event.Publish(APIGATEWAY_SET_RESOLVE, r)
+			publishRoute(r)
 		}
 	})
 
 	channel := strs.Format(`%s/%s`, APIGATEWAY_RESET, router.name)
 	event.Stack(channel, func(m event.EvenMessage) {
 		for _, r := range router.routes {
-			event.Publish(APIGATEWAY_SET_RESOLVE, r)
+			publishRoute(r)
 		}
 	})
 }

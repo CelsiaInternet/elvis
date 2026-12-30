@@ -238,6 +238,19 @@ func WorkState(work_id string, status WorkStatus, data et.Json) {
 	go Publish(EVENT_WORK_STATE, work)
 }
 
+func WorkFailed(work_id string, data et.Json, err error) {
+	work := et.Json{
+		"update_at": timezone.Now(),
+		"_id":       work_id,
+		"status":    WorkStatusFailed.String(),
+		"data":      data,
+		"error":     err.Error(),
+		"failed_at": utility.Now(),
+	}
+
+	go Publish(EVENT_WORK_STATE, work)
+}
+
 /**
 * Source
 * @param string model, string action, string err, data et.Json
